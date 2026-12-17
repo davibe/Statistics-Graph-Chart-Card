@@ -24,3 +24,20 @@ test("raw timeline skips thinning regardless of width and returns to normal for 
   assert.equal(card._thinAt(), 500);
   assert.equal(card._config.auto_scale_points, true);
 });
+
+test("raw Recorder lines hold the last known state only for display", () => {
+  const card = Object.create(Card.prototype);
+  card._config = { chart_mode: "timeline", group_by: "raw" };
+  card._hass = { config: { time_zone: "UTC" } };
+  const hour = 3600000;
+  card._nowStampMs = 30 * hour;
+  const rows = [{ t: 16 * hour, v: 7 }, { t: 17 * hour, v: 6 }];
+  const plot = (data = rows, options = {}) => card._bucketSeries(data,
+    { entity: "sensor.outdoor", graph_type: "line", ...options }, false, 0, 24 * hour, 0);
+  assert.equal(plot().tailToMs, 24 * hour);
+  assert.equal(plot().points.length, 2);
+  assert.equal(plot([...rows, { t: 18 * hour, v: null }]).tailToMs, null);
+  assert.equal(plot(rows, { carry_forward_ms: hour }).tailToMs, 18 * hour);
+  card._nowStampMs = 20 * hour;
+  assert.equal(plot().tailToMs, 20 * hour);
+});

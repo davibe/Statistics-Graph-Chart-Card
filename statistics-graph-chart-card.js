@@ -20115,7 +20115,15 @@ class StatisticsGraphChartCard extends HTMLElement {
         const tip = points[li];
         const gbyTail = resolveGroupBy(cfg, (endMs - startMs) / 3600000, ent);
         let bucketEnd = null;
-        if (calModes.includes(gbyTail)) {
+        // Recorder reports changes. Draw the final state through the window
+        // without inserting a sample into statistics or exported data.
+        if (cfg.group_by === "raw" && (cfg.chart_mode || "timeline") === "timeline"
+            && !isStat && !ent.statistic_id && !isSyntheticSource(ent)
+            && !ent.ref_entity && ent.aggregate_func !== "diff"
+            && !resolveOffsetHours(ent.offset, this._hass) && !toNum(ent.forecast_horizon)
+            && li === points.length - 1 && isNum(raw.at(-1)?.v)) {
+          bucketEnd = Math.min(endMs, nowMs, tip.t + (ent.carry_forward_ms ?? Infinity));
+        } else if (calModes.includes(gbyTail)) {
           bucketEnd = calendarCellEndMs(tip.t, gbyTail, dispTz, firstWd);
           if ((gbyTail === "month" || gbyTail === "year") && isNum(bucketEnd) && bucketEnd < endMs) bucketEnd = null;
         } else if (bucketEligible && tailBucketMs > 0 && li >= 1) {
