@@ -2315,7 +2315,7 @@ entities:
 
 ### Editor
 
-Choose **Raw (no grouping)** in the Group picker or the chart editor. Line and Step both preserve sample timestamps. Disable smoothing for straight segments between readings. For ordinary entities on Auto this requests Recorder history, so choose a range within retention. Explicit statistics sources still contain only statistics. Large ranges can render more slowly because Raw skips point thinning.
+Choose **None (raw)** in the Group picker or the chart editor. Line and Step both preserve sample timestamps. Disable smoothing for straight segments between readings. For ordinary entities on Auto this requests Recorder history, so choose a range within retention. Explicit statistics sources still contain only statistics. Large ranges can render more slowly because Raw skips point thinning.
 
 </details>
 
