@@ -2315,7 +2315,7 @@ entities:
 
 ### Editor
 
-The Group By dropdown offers **"Raw (no grouping)"** whenever at least one entity uses `graph_type: step` — and always when the config already contains `group_by: raw`.
+Choose **Raw (no grouping)** in the Group picker or the chart editor. Line and Step both preserve sample timestamps. Disable smoothing for straight segments between readings. For ordinary entities on Auto this requests Recorder history, so choose a range within retention. Explicit statistics sources still contain only statistics. Large ranges can render more slowly because Raw skips point thinning.
 
 </details>
 

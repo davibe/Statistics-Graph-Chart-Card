@@ -17762,6 +17762,8 @@ class StatisticsGraphChartCard extends HTMLElement {
     return Math.min(3000, Math.max(400, (w > 0 ? w : 800) * 2));
   }
   _thinAt() {
+    // Explicit Raw keeps every state change, on initial load and live updates.
+    if (this._config?.group_by === "raw") return Infinity;
     const bars = (this._config?.chart_mode || "timeline") === "timeline" && (this._entities || []).some((e) => (e?.graph_type || e?.type) === "bar" && e.show_graph !== false);
     return bars ? 3000 : this._lttbThreshold();
   }
@@ -18106,7 +18108,7 @@ class StatisticsGraphChartCard extends HTMLElement {
       if (autoStateMap(ent, this._hass, this._config?.chart_mode)) return false;
       if (ent.statistic_id) return true;
       const dsPref = ent.data_source || this._config.data_source || "auto";
-      if (dsPref === "history") return false;
+      if (dsPref === "history" || (dsPref === "auto" && cfg.group_by === "raw")) return false;
       if (dsr.source !== "statistics") {
         if (dsr.ltsVeto && this._hasLTS(ent)) return true;
         if (dsPref === "auto" && this._hfCoarsensRequest(ent, dsr, spanHours)) return false;
@@ -18249,7 +18251,7 @@ class StatisticsGraphChartCard extends HTMLElement {
             }
           }
           if (hfFlipped) this._scheduleUpdate();
-          if (!dsr.dpHistory && !dsr.shortHistory) return;
+          if (cfg.group_by === "raw" || (!dsr.dpHistory && !dsr.shortHistory)) return;
           const coverMs = sStart.getTime() + 60000;
           const holeMinMs = Math.max(7200000, fetchHours * 900000);
           const byPeriod = new Map();
@@ -18568,7 +18570,7 @@ class StatisticsGraphChartCard extends HTMLElement {
             } else {
               v = parseFloat(rawValue);
             }
-            if (isNaN(v)) return ent.aggregate_func === "time_weighted_avg" ? { t: s.t, v: null } : null;
+            if (isNaN(v)) return cfg.group_by === "raw" || ent.aggregate_func === "time_weighted_avg" ? { t: s.t, v: null } : null;
             return { t: s.t, v };
           })
           .filter(Boolean);
@@ -19376,7 +19378,7 @@ class StatisticsGraphChartCard extends HTMLElement {
         }
       } else {
         v = toNum(rawValue);
-        if (v === null && ent.aggregate_func !== "time_weighted_avg") return;
+        if (v === null && this._config.group_by !== "raw" && ent.aggregate_func !== "time_weighted_avg") return;
       }
       const t = stamp ? new Date(stamp).getTime() : Date.now();
       (this._liveBuffer[liveKey] ||= []).push({ t, v });
@@ -21095,7 +21097,7 @@ class StatisticsGraphChartCard extends HTMLElement {
     const wrap = this.shadowRoot.querySelector(".sgc-qp-wrap");
     if (!wrap) return;
     const cfg = this._config;
-    const showP = !!cfg.show_pph_picker;
+    const showP = !!cfg.show_pph_picker && cfg.group_by !== "raw";
     const showG = !!cfg.show_group_by_picker;
     if (!showP && !showG) {
       wrap.innerHTML = "";
@@ -21121,7 +21123,7 @@ class StatisticsGraphChartCard extends HTMLElement {
     if (showG) {
       const cur = this._overrideGroupBy || "";
       const base = this._baseQuery?.gby || "interval";
-      const names = { interval: "Interval", hour: "Hour", "2h": "2H", "3h": "3H", "4h": "4H", "6h": "6H", "12h": "12H", date: "Date", week: "Week", month: "Month", year: "Year" };
+      const names = { raw: "Raw (no grouping)", interval: "Interval", hour: "Hour", "2h": "2H", "3h": "3H", "4h": "4H", "6h": "6H", "12h": "12H", date: "Date", week: "Week", month: "Month", year: "Year" };
       const opts = [opt("", `${cardT(this._hass, cfg, "Auto")} (${cardT(this._hass, cfg, names[base] || base)})`, cur)]
         .concat(Object.keys(names).map((k) => opt(k, cardT(this._hass, cfg, names[k]), cur))).join("");
       groups.push([cfg.group_by_picker_position || "left",
@@ -21780,7 +21782,7 @@ class StatisticsGraphChartCard extends HTMLElement {
   _openFullscreen(back) {
     const card = this.shadowRoot?.querySelector("ha-card.sgc-card");
     if (this._fs || !card || !this.isConnected) return;
-    const cap = this._lttbThreshold();
+    const cap = this._thinAt();
     const thinned = (this._graphData?.series || []).some((s) => (s.points?.length || 0) >= cap);
     const ctl = new AbortController();
     const { signal } = ctl;
@@ -23203,9 +23205,7 @@ class StatisticsGraphChartCardEditor extends HTMLElement {
       ? buildAreaSuffixes(this._hass, this._entities, null,
           (ent, i, fn) => applyAttributeName(card, this._hass, fn, ent, ent.attribute), areaOnlyEd)
       : null;
-    const mainHTML = `\n      <div class="panel ${this._openPanels.has("main") ? "open" : ""}" data-panel="main">\n        <div class="panel-header" data-toggle="main">\n          <div class="panel-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>\n          <span class="panel-title">${this._eT("Chart Settings")}</span>\n          <span class="panel-subtitle">${this._eT("Chart mode, display and data configuration")}</span>\n          <span class="panel-chevron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg></span>\n        </div>\n        <div class="panel-body">\n          <div class="fg">\n            <div class="r2 mt8"><div class="f"><label>${this._eT("Chart Mode")} ${tip("Timeline = time-series graph (line, step, bar per entity). Scatter = X vs Y correlation plot (exactly 2 entities). Pie = donut chart showing shares. Ranking = horizontal bars sorted by value. Heatmap = days × hours grid. Calendar = weekly grid. Box Plot = min / quartile / median distribution per time bucket. Waterfall = each entity as a +/− step of a running total (aggregate defaults to Sum). Histogram = value-frequency distribution over the visible window.")}</label><div class="sw"><select id="chart_mode">${[ "timeline", "state_timeline", "scatter", "pie", "ranking", "radialbar", "gauge", "polararea", "radar", "heatmap", "calendar", "box", "waterfall", "histogram", "controller" ].map(v => mkOpt(v, cm, { timeline: this._eT("Timeline"), state_timeline: this._eT("State Timeline"), scatter: this._eT("Scatter"), pie: this._eT("Pie Chart"), ranking: this._eT("Ranking"), radialbar: this._eT("Radial Bar"), gauge: this._eT("Gauge"), polararea: this._eT("Polar Area"), radar: this._eT("Radar"), heatmap: this._eT("Heatmap"), calendar: this._eT("Calendar"), box: this._eT("Box Plot"), waterfall: this._eT("Waterfall"), histogram: this._eT("Histogram"), controller: this._eT("Controller") }[v])).join("")}</select></div></div><div class="f"></div></div>\n          </div>\n          <div class="tabs main-tabs">\n            <button class="tb main-tb ${mt === "display" ? "active" : ""}" data-mtab="display">${this._eT("Chart")}</button>\n            ${(hasAxes || isGridChart || cm === "state_timeline") && !isSpark ? `<button class="tb main-tb ${mt === "xaxis" ? "active" : ""}" data-mtab="xaxis">${this._eT("X Axis")}</button>` : ""}\n            ${(hasAxes || isGridChart) && !isSpark ? `<button class="tb main-tb ${mt === "yaxis" ? "active" : ""}" data-mtab="yaxis">${this._eT("Y Axis")}</button>` : ""}\n            ${!isSpark ? `<button class="tb main-tb ${mt === "overlay" ? "active" : ""}" data-mtab="overlay">${this._eT("Overlay")}</button>` : ""}\n            ${!isSpark ? `<button class="tb main-tb ${mt === "calendar" ? "active" : ""}" data-mtab="calendar">${this._eT("Calendar")}</button>` : ""}\n          </div>\n          \n          <div class="tc mtc ${mt === "display" ? "active" : ""}" data-mtc="display">\n          \n          \n          <div class="fg">\n            <div class="fgl">${this._eT("Graph Data")}</div>\n            <div class="r3 mt8"><div class="f"><label>${this._eT("Hours to Show")} ${tip("How many hours of history to load and display in the default rolling window. Higher values fetch more data but may slow down the card. Ignored when Date Picker, Energy Sync, Interval Picker, Graph Start, or Graph Start Hour overrides the time window.")}</label><div class="iu"><input id="hours_to_show" type="number" min="0.1" step="any" value="${escapeHtml(numOr(card.hours_to_show, 24))}"><span class="u">h</span></div></div><div class="f"><label>${this._eT("Points/Hour")} ${tip("How many data points per hour to fetch. Higher = more detail but heavier on the HA recorder database. A value of 2 means one point every 30 minutes. Individual entities can override this in their own settings.")}</label><div class="sw"><select id="points_per_hour">${pphOpts(numOr(card.points_per_hour, 2), false)}</select></div></div><div class="f"><label>${this._eT("Group By")} ${tip("How to bucket raw history data before aggregation. Interval = equal-width buckets across the full time range (most common). Hour = one bucket per clock hour. Date = one per calendar day. Week = one per calendar week (Mon–Sun). Month = one per calendar month. Raw = no bucketing at all: every recorded sample is drawn at its exact timestamp — ideal for step graphs of binary/state sensors where each transition matters.")}</label><div class="sw"><select id="group_by">${(((this._entities || []).some(en => (en?.graph_type || en?.type) === "step")) || card.group_by === "raw")
-      ? mkOpt("raw", card.group_by ?? "interval", this._eT("Raw (no grouping)"))
-      : ""}${[ "interval", "hour", "2h", "3h", "4h", "6h", "12h", "date", "week", "month", "year" ].map(v => mkOpt(v, card.group_by ?? "interval", {
+    const mainHTML = `\n      <div class="panel ${this._openPanels.has("main") ? "open" : ""}" data-panel="main">\n        <div class="panel-header" data-toggle="main">\n          <div class="panel-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>\n          <span class="panel-title">${this._eT("Chart Settings")}</span>\n          <span class="panel-subtitle">${this._eT("Chart mode, display and data configuration")}</span>\n          <span class="panel-chevron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg></span>\n        </div>\n        <div class="panel-body">\n          <div class="fg">\n            <div class="r2 mt8"><div class="f"><label>${this._eT("Chart Mode")} ${tip("Timeline = time-series graph (line, step, bar per entity). Scatter = X vs Y correlation plot (exactly 2 entities). Pie = donut chart showing shares. Ranking = horizontal bars sorted by value. Heatmap = days × hours grid. Calendar = weekly grid. Box Plot = min / quartile / median distribution per time bucket. Waterfall = each entity as a +/− step of a running total (aggregate defaults to Sum). Histogram = value-frequency distribution over the visible window.")}</label><div class="sw"><select id="chart_mode">${[ "timeline", "state_timeline", "scatter", "pie", "ranking", "radialbar", "gauge", "polararea", "radar", "heatmap", "calendar", "box", "waterfall", "histogram", "controller" ].map(v => mkOpt(v, cm, { timeline: this._eT("Timeline"), state_timeline: this._eT("State Timeline"), scatter: this._eT("Scatter"), pie: this._eT("Pie Chart"), ranking: this._eT("Ranking"), radialbar: this._eT("Radial Bar"), gauge: this._eT("Gauge"), polararea: this._eT("Polar Area"), radar: this._eT("Radar"), heatmap: this._eT("Heatmap"), calendar: this._eT("Calendar"), box: this._eT("Box Plot"), waterfall: this._eT("Waterfall"), histogram: this._eT("Histogram"), controller: this._eT("Controller") }[v])).join("")}</select></div></div><div class="f"></div></div>\n          </div>\n          <div class="tabs main-tabs">\n            <button class="tb main-tb ${mt === "display" ? "active" : ""}" data-mtab="display">${this._eT("Chart")}</button>\n            ${(hasAxes || isGridChart || cm === "state_timeline") && !isSpark ? `<button class="tb main-tb ${mt === "xaxis" ? "active" : ""}" data-mtab="xaxis">${this._eT("X Axis")}</button>` : ""}\n            ${(hasAxes || isGridChart) && !isSpark ? `<button class="tb main-tb ${mt === "yaxis" ? "active" : ""}" data-mtab="yaxis">${this._eT("Y Axis")}</button>` : ""}\n            ${!isSpark ? `<button class="tb main-tb ${mt === "overlay" ? "active" : ""}" data-mtab="overlay">${this._eT("Overlay")}</button>` : ""}\n            ${!isSpark ? `<button class="tb main-tb ${mt === "calendar" ? "active" : ""}" data-mtab="calendar">${this._eT("Calendar")}</button>` : ""}\n          </div>\n          \n          <div class="tc mtc ${mt === "display" ? "active" : ""}" data-mtc="display">\n          \n          \n          <div class="fg">\n            <div class="fgl">${this._eT("Graph Data")}</div>\n            <div class="r3 mt8"><div class="f"><label>${this._eT("Hours to Show")} ${tip("How many hours of history to load and display in the default rolling window. Higher values fetch more data but may slow down the card. Ignored when Date Picker, Energy Sync, Interval Picker, Graph Start, or Graph Start Hour overrides the time window.")}</label><div class="iu"><input id="hours_to_show" type="number" min="0.1" step="any" value="${escapeHtml(numOr(card.hours_to_show, 24))}"><span class="u">h</span></div></div><div class="f"><label>${this._eT("Points/Hour")} ${tip("How many data points per hour to fetch. Higher = more detail but heavier on the HA recorder database. A value of 2 means one point every 30 minutes. Individual entities can override this in their own settings.")}</label><div class="sw"><select id="points_per_hour">${pphOpts(numOr(card.points_per_hour, 2), false)}</select></div></div><div class="f"><label>${this._eT("Group By")} ${tip("How to bucket raw history data before aggregation. Interval = equal-width buckets across the full time range (most common). Hour = one bucket per clock hour. Date = one per calendar day. Week = one per calendar week (Mon–Sun). Month = one per calendar month. Raw = no bucketing at all: every recorded sample is drawn at its exact timestamp — ideal for step graphs of binary/state sensors where each transition matters.")}</label><div class="sw"><select id="group_by">${mkOpt("raw", card.group_by ?? "interval", this._eT("Raw (no grouping)"))}${[ "interval", "hour", "2h", "3h", "4h", "6h", "12h", "date", "week", "month", "year" ].map(v => mkOpt(v, card.group_by ?? "interval", {
       interval: "Interval",
       hour: "Hour",
       date: "Date",
