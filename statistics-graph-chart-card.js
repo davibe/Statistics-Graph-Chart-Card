@@ -17841,8 +17841,7 @@ class StatisticsGraphChartCard extends HTMLElement {
       this._scheduleUpdate();
       return;
     }
-    if (!this._baselineReady) return;
-    if (Date.now() - (this._lastUpdateDoneTs || 0) > 60000) this._scheduleUpdate();
+    if (!this._baselineReady || Date.now() - (this._lastUpdateDoneTs || 0) > 60000) this._scheduleUpdate();
     else this._slideWindow();
   }
   _isLiveTrackingNeeded() {
